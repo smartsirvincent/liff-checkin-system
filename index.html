@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S21Going 打卡系統</title>
+    <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <style>
+        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; background-color: #f4f4f4; margin: 0; }
+        .container { text-align: center; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); width: 80%; max-width: 300px; }
+        #status { margin-top: 15px; color: #333; font-weight: bold; font-size: 16px; }
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #00B900; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 0 auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="loader" id="loader"></div>
+    <div id="status">系統驗證中...</div>
+</div>
+
+<script>
+    // 1. 【非常重要】請貼上您在 GAS 部署得到的 Web App URL (以 /exec 結尾)
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbxdsu5BlXBP-HAJ291wuIrwxcusyaA4USMAUyEuYt-LHS0iZkG3InN7VwsmtWyIZN2xLg/exec'; 
+
+    async function initializeLiff() {
+        try {
+            // 2. 請替換為您的 LIFF ID
+            await liff.init({ liffId: '2009432907-sB0HzHVY' }); 
+            
+            if (!liff.isLoggedIn()) { 
+                document.getElementById('status').innerText = '請在 LINE APP 中開啟';
+                document.getElementById('loader').style.display = 'none';
+                return; 
+            }
+
+            // 處理 LINE LIFF 的 liff.state 網址參數轉換
+            let action = '';
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.has('liff.state')) {
+                const stateParams = new URLSearchParams(urlParams.get('liff.state'));
+                action = stateParams.get('action');
+            } else {
+                action = urlParams.get('action');
+            }
+
+            if (!action) {
+                document.getElementById('status').innerText = '未知的打卡動作';
+                document.getElementById('loader').style.display = 'none';
+                return;
+            }
+
+            if (action === 'remote_in' || action === 'remote_out') {
+                sendDataToGAS(action, null, null);
+            } else {
+                getLocationAndCheckIn(action);
+            }
+
+        } catch (err) {
+            document.getElementById('status').innerText = 'LIFF 載入失敗: ' + err.message;
+            document.getElementById('loader').style.display = 'none';
+        }
+    }
+
+    function getLocationAndCheckIn(action) {
+        document.getElementById('status').innerText = 'GPS 定位中...';
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+                (position) => { sendDataToGAS(action, position.coords.latitude, position.coords.longitude); },
+                (error) => {
+                    document.getElementById('status').innerText = '請開啟手機定位權限';
+                    document.getElementById('loader').style.display = 'none';
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+        } else {
+            document.getElementById('status').innerText = '您的手機不支援定位';
+            document.getElementById('loader').style.display = 'none';
+        }
+    }
+
+    async function sendDataToGAS(action, lat, lng) {
+        document.getElementById('status').innerText = '資料寫入中...';
+        const profile = await liff.getProfile();
+        
+        fetch(GAS_URL, {
+            method: 'POST',
+            body: JSON.stringify({ userId: profile.userId, lat: lat, lng: lng, action: action })
+        })
+        .then(response => response.json())
+        .then(data => {
+            document.getElementById('status').innerText = "打卡完成";
+            document.getElementById('loader').style.display = 'none';
+            liff.sendMessages([{ type: 'text', text: data.message }]).then(() => {
+                setTimeout(() => { liff.closeWindow(); }, 1500);
+            });
+        })
+        .catch(error => {
+            document.getElementById('status').innerText = '伺服器連線錯誤';
+            document.getElementById('loader').style.display = 'none';
+        });
+    }
+
+    initializeLiff();
+</script>
+</body>
+</html>
